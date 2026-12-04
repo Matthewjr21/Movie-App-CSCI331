@@ -1,8 +1,18 @@
 import pool from '@/lib/db';
+import { cookies } from 'next/headers';
+
+async function getUserId() {
+  const cookieStore = await cookies();
+  const session = cookieStore.get('cinematch_session');
+  return session?.value || null;
+}
 
 export async function POST(req) {
   try {
-    const { userId, tmdbId, title, year, poster_path } = await req.json();
+    const userId = await getUserId();
+    if (!userId) return Response.json({ error: 'No session' }, { status: 401 });
+
+    const { tmdbId, title, year, poster_path } = await req.json();
 
     await pool.query('INSERT IGNORE INTO users (id) VALUES (?)', [userId]);
 
@@ -25,26 +35,10 @@ export async function POST(req) {
   }
 }
 
-export async function DELETE(req) {
+export async function GET() {
   try {
-    const { userId, tmdbId } = await req.json();
-
-    const [rows] = await pool.query('SELECT id FROM movies WHERE tmdb_id = ?', [tmdbId]);
-    if (!rows.length) return Response.json({ success: true });
-
-    await pool.query('DELETE FROM watchlist WHERE user_id = ? AND movie_id = ?', [userId, rows[0].id]);
-
-    return Response.json({ success: true });
-  } catch (err) {
-    console.error(err);
-    return Response.json({ error: 'Database error' }, { status: 500 });
-  }
-}
-
-export async function GET(req) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
+    const userId = await getUserId();
+    if (!userId) return Response.json({ error: 'No session' }, { status: 401 });
 
     const [rows] = await pool.query(
       `SELECT m.tmdb_id AS id, m.title, m.poster_path AS poster, m.year AS date
@@ -55,6 +49,25 @@ export async function GET(req) {
     );
 
     return Response.json(rows);
+  } catch (err) {
+    console.error(err);
+    return Response.json({ error: 'Database error' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req) {
+  try {
+    const userId = await getUserId();
+    if (!userId) return Response.json({ error: 'No session' }, { status: 401 });
+
+    const { tmdbId } = await req.json();
+
+    const [rows] = await pool.query('SELECT id FROM movies WHERE tmdb_id = ?', [tmdbId]);
+    if (!rows.length) return Response.json({ success: true });
+
+    await pool.query('DELETE FROM watchlist WHERE user_id = ? AND movie_id = ?', [userId, rows[0].id]);
+
+    return Response.json({ success: true });
   } catch (err) {
     console.error(err);
     return Response.json({ error: 'Database error' }, { status: 500 });
